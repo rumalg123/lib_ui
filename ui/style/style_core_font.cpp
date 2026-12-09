@@ -50,6 +50,9 @@ namespace {
 constexpr auto kSubSuperMultiplier = 0.75;
 
 QString Custom;
+QString CustomStyle;
+QString CustomMonospace;
+QString CustomMonospaceStyle;
 
 } // namespace
 
@@ -58,8 +61,14 @@ const QString &SystemFontTag() {
 	return result;
 }
 
-void SetCustomFont(const QString &font) {
+void SetCustomFont(const QString &font, const QString &styleName) {
 	Custom = font;
+	CustomStyle = styleName;
+}
+
+void SetCustomMonospaceFont(const QString &font, const QString &styleName) {
+	CustomMonospace = font;
+	CustomMonospaceStyle = styleName;
 }
 
 namespace internal {
@@ -323,7 +332,9 @@ struct Metrics {
 [[nodiscard]] FontResolveResult ResolveFont(
 		const QString &family,
 		FontFlags flags,
-		int size) {
+		int size,
+		const QString &monospaceFamily,
+		const QString &styleName) {
 	auto font = QFont(QFont().family());
 
 	const auto monospace = (flags & FontFlag::Monospace) != 0;
@@ -333,12 +344,21 @@ struct Metrics {
 			|| (family.isEmpty() && FontSmoothingDisabled()));
 	const auto overriden = !monospace && !system && !family.isEmpty();
 	if (monospace) {
-		font.setFamily(MonospaceFont());
+		font.setFamily(monospaceFamily.isEmpty()
+			? MonospaceFont()
+			: (monospaceFamily == SystemFontTag())
+			? SystemMonospaceFont()
+			: monospaceFamily);
 	} else if (system) {
 	} else if (overriden) {
 		font.setFamily(family);
 	} else {
 		font.setFamily("Open Sans"_q);
+	}
+	const auto styled = !styleName.isEmpty()
+		&& QFontDatabase::styles(font.family()).contains(styleName);
+	if (styled) {
+		font = QFontDatabase::font(font.family(), styleName, size);
 	}
 	font.setPixelSize(size);
 
@@ -352,19 +372,31 @@ struct Metrics {
 			int(base::SafeRound(metrics.pixelSize * kSubSuperMultiplier)));
 	}
 	if (!monospace) {
-		font.setWeight((flags & FontFlag::Bold)
-			? QFont::DemiBold
-			: QFont::Normal);
-		if (font.bold()) {
-			const auto style = QFontInfo(font).styleName();
-			if (!style.isEmpty() && !style.startsWith(
-					"Semibold",
-					Qt::CaseInsensitive)) {
-				font.setBold(true);
+		if (!styled) {
+			font.setWeight((flags & FontFlag::Bold)
+				? QFont::DemiBold
+				: QFont::Normal);
+			if (font.bold()) {
+				const auto style = QFontInfo(font).styleName();
+				if (!style.isEmpty() && !style.startsWith(
+						"Semibold",
+						Qt::CaseInsensitive)) {
+					font.setBold(true);
+				}
+			}
+			font.setItalic(flags & FontFlag::Italic);
+		} else if (flags & (FontFlag::Bold | FontFlag::Italic)) {
+			font.setStyleName(QString());
+			if (flags & FontFlag::Bold) {
+				const auto weight = font.weight();
+				font.setWeight(std::max(weight, (weight < QFont::DemiBold)
+					? QFont::DemiBold
+					: QFont::Bold));
+			}
+			if (flags & FontFlag::Italic) {
+				font.setItalic(true);
 			}
 		}
-
-		font.setItalic(flags & FontFlag::Italic);
 		font.setUnderline(flags & FontFlag::Underline);
 		font.setStrikeOut(flags & FontFlag::StrikeOut);
 	}
@@ -538,7 +570,11 @@ void Font::init(
 				ResolveFont(
 					family ? FontFamilies[family] : Custom,
 					flags,
-					size),
+					size,
+					CustomMonospace,
+					(flags & FontFlag::Monospace)
+						? CustomMonospaceStyle
+						: family ? QString() : CustomStyle),
 				modified)).first;
 		QtFontsKeys.emplace(QtFontKey(i->second->data.f), key);
 	}
@@ -556,8 +592,12 @@ QString FontData::elided(
 	return result;
 }
 
-OwnedFont::OwnedFont(const QString &custom, FontFlags flags, int size)
-: _data(ResolveFont(custom, flags, size), nullptr) {
+OwnedFont::OwnedFont(
+	const QString &custom,
+	FontFlags flags,
+	int size,
+	const QString &styleName)
+: _data(ResolveFont(custom, flags, size, custom, styleName), nullptr) {
 	_font._data = &_data;
 }
 
