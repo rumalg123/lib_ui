@@ -354,6 +354,8 @@ QString SubItem::text(QAccessible::Text t) const {
 		// the column name. Description reaches it as AXDescription.
 		return parent->accessibilityChildSubItemValue(row, _column);
 #endif // Q_OS_MAC
+	case QAccessible::Identifier:
+		return parent->accessibilityChildSubItemIdentifier(row, _column);
 	}
 	return {};
 }
