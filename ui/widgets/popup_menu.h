@@ -156,6 +156,7 @@ protected:
 	void focusOutEvent(QFocusEvent *e) override;
 	void hideEvent(QHideEvent *e) override;
 	void keyPressEvent(QKeyEvent *e) override;
+	void leaveEventHook(QEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
 
@@ -220,6 +221,8 @@ private:
 		TriggeredSource source);
 	[[nodiscard]] not_null<SubmenuAim*> submenuAim();
 	[[nodiscard]] bool insideSubmenuAim(QPoint position) const;
+	[[nodiscard]] bool overSubmenuOwner(QPoint position) const;
+	[[nodiscard]] bool overActiveSubmenu(QPoint position) const;
 	void watchMouseMoves();
 	void handleMouseMoved(QPoint globalPosition);
 	void clearSubmenuAim();

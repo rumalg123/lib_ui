@@ -500,13 +500,19 @@ void PopupMenu::handleActivated(const Menu::CallbackData &data) {
 not_null<PopupMenu::SubmenuAim*> PopupMenu::submenuAim() {
 	if (!_submenuAim) {
 		_submenuAim = std::make_unique<SubmenuAim>([=] {
-			if (isHidden() || _hiding) {
+			if (isHidden() || _hiding || !_activeSubmenu) {
 				return;
 			}
-			// Pointer stopped while aiming, let hovered item win.
-			_submenuAim->aiming = false;
-			_menu->setMouseSelectionFrozen(false);
-			_menu->handleMouseMove(_menu->lastMouseGlobal());
+			const auto position = QCursor::pos();
+			if (overSubmenuOwner(position) || overActiveSubmenu(position)) {
+				clearSubmenuAim();
+				return;
+			}
+			const auto weak = base::make_weak(this);
+			handleActivated({ .source = TriggeredSource::Mouse });
+			if (weak && !_hiding && !isHidden()) {
+				_menu->handleMouseMove(position);
+			}
 		});
 		watchMouseMoves();
 	}
@@ -530,23 +536,43 @@ void PopupMenu::handleMouseMoved(QPoint globalPosition) {
 		return;
 	}
 	const auto aim = _submenuAim.get();
-	const auto owner = aim->action.data();
-	if (owner
-		&& owner->parentWidget() == _menu
-		&& QRect(owner->mapToGlobal(QPoint()), owner->size()).contains(
-			globalPosition)) {
+	if (overSubmenuOwner(globalPosition)) {
 		aim->apex = globalPosition;
 		aim->aiming = true;
 		aim->timer.cancel();
 		_menu->setMouseSelectionFrozen(false);
+	} else if (overActiveSubmenu(globalPosition)) {
+		clearSubmenuAim();
 	} else if (aim->aiming
 		&& !QGuiApplication::mouseButtons()
 		&& insideSubmenuAim(globalPosition)) {
 		_menu->setMouseSelectionFrozen(true);
-		aim->timer.callOnce(kSubmenuAimDelay);
+		if (!aim->timer.isActive()) {
+			aim->timer.callOnce(kSubmenuAimDelay);
+		}
 	} else {
 		clearSubmenuAim();
+		aim->timer.callOnce(0);
 	}
+}
+
+bool PopupMenu::overSubmenuOwner(QPoint position) const {
+	const auto owner = _submenuAim->action.data();
+	return owner
+		&& owner->parentWidget() == _menu
+		&& _inner.contains(mapFromGlobal(position))
+		&& owner->rect().contains(owner->mapFromGlobal(position));
+}
+
+bool PopupMenu::overActiveSubmenu(QPoint position) const {
+	for (auto child = _activeSubmenu.data(); child;
+		child = child->_activeSubmenu.data()) {
+		if (child->isVisible()
+			&& child->_inner.contains(child->mapFromGlobal(position))) {
+			return true;
+		}
+	}
+	return false;
 }
 
 bool PopupMenu::insideSubmenuAim(QPoint position) const {
@@ -742,6 +768,11 @@ void PopupMenu::hideEvent(QHideEvent *e) {
 
 void PopupMenu::keyPressEvent(QKeyEvent *e) {
 	forwardKeyPress(e);
+}
+
+void PopupMenu::leaveEventHook(QEvent *e) {
+	RpWidget::leaveEventHook(e);
+	handleMouseMoved(QCursor::pos());
 }
 
 void PopupMenu::mouseMoveEvent(QMouseEvent *e) {

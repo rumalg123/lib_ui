@@ -177,9 +177,7 @@ void ItemBase::enableMouseSelecting(not_null<RpWidget*> widget) {
 			if (!_menu->acceptMouseHover(position)) {
 				return;
 			}
-			if (!leave) {
-				_menu->setLastMouseGlobal(position);
-			}
+			_menu->setLastMouseGlobal(position);
 			if (!_menu->mouseSelectionFrozen()) {
 				setSelected(!leave);
 			}
